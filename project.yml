@@ -1,0 +1,61 @@
+name: CallBlocker
+options:
+  bundleIdPrefix: com.jixi
+  deploymentTarget:
+    iOS: "15.0"
+
+targets:
+  CallBlocker:
+    type: application
+    platform: iOS
+    sources:
+      - path: CallBlocker
+        excludes:
+          - "Info.plist"
+          - "CallBlocker.entitlements"
+    info:
+      path: CallBlocker/Info.plist
+      properties:
+        CFBundleDisplayName: CallBlocker
+        CFBundleIdentifier: com.jixi.callblocker
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jixi.callblocker
+        SWIFT_VERSION: "5.9"
+        SUPPORTED_PLATFORMS: iphoneos iphonesimulator
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_ENTITLEMENTS: CallBlocker/CallBlocker.entitlements
+    dependencies:
+      - target: CallBlockerExtension
+
+  CallBlockerExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: CallBlockerExtension
+        excludes:
+          - "Info.plist"
+          - "CallBlockerExtension.entitlements"
+      - path: CallBlocker/PhoneFilter.swift
+    info:
+      path: CallBlockerExtension/Info.plist
+      properties:
+        CFBundleDisplayName: CallBlockerExtension
+        CFBundleIdentifier: com.jixi.callblocker.CallBlockerExtension
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.callkit.call-directory
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).CallDirectoryHandler
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jixi.callblocker.CallBlockerExtension
+        SWIFT_VERSION: "5.9"
+        SUPPORTED_PLATFORMS: iphoneos iphonesimulator
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_ENTITLEMENTS: CallBlockerExtension/CallBlockerExtension.entitlements

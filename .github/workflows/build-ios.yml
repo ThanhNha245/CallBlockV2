@@ -1,0 +1,219 @@
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Prepare AppIcon Asset Catalog
+        run: |
+          set -e
+          mkdir -p CallBlocker/Assets.xcassets/AppIcon.appiconset
+
+          if [ -f "icon-source.png" ]; then
+            cp icon-source.png CallBlocker/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+            sips -s format png -z 1024 1024 CallBlocker/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+          else
+            python3 - << 'PY'
+          import struct, zlib
+
+          w, h = 1024, 1024
+          row = bytes([30, 41, 59, 255]) * w
+          raw = b"".join(b"\x00" + row for _ in range(h))
+
+          def chunk(tag, data):
+              return (
+                  struct.pack(">I", len(data))
+                  + tag
+                  + data
+                  + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+              )
+
+          png = (
+              b"\x89PNG\r\n\x1a\n"
+              + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+              + chunk(b"IDAT", zlib.compress(raw, level=1))
+              + chunk(b"IEND", b"")
+          )
+          with open("CallBlocker/Assets.xcassets/AppIcon.appiconset/icon-1024.png", "wb") as f:
+              f.write(png)
+          PY
+          fi
+
+          cat << 'EOF' > CallBlocker/Assets.xcassets/AppIcon.appiconset/Contents.json
+          {
+            "images" : [
+              {
+                "filename" : "icon-1024.png",
+                "idiom" : "universal",
+                "platform" : "ios",
+                "size" : "1024x1024"
+              }
+            ],
+            "info" : {
+              "author" : "xcode",
+              "version" : 1
+            }
+          }
+          EOF
+
+      - name: Generate Xcode Project
+        run: |
+          set -e
+          xcodegen generate --spec project.yml
+          xcodebuild -list -project CallBlocker.xcodeproj
+
+      - name: Build Unsigned IPA
+        run: |
+          set -e
+          mkdir -p CallBlocker CallBlockerExtension
+
+          cat << 'EOF' > CallBlocker/CallBlocker.entitlements
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>com.apple.security.application-groups</key>
+            <array>
+              <string>group.com.jixi.callblocker</string>
+            </array>
+          </dict>
+          </plist>
+          EOF
+
+          cp CallBlocker/CallBlocker.entitlements CallBlockerExtension/CallBlockerExtension.entitlements
+
+          xcodebuild -project CallBlocker.xcodeproj \
+            -scheme CallBlocker \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+          APP_DIR="build/Build/Products/Release-iphoneos/CallBlocker.app"
+          EXT_DIR="${APP_DIR}/PlugIns/CallBlockerExtension.appex"
+
+          codesign --force --sign - --entitlements CallBlockerExtension/CallBlockerExtension.entitlements "${EXT_DIR}"
+          codesign --force --sign - --entitlements CallBlocker/CallBlocker.entitlements "${APP_DIR}"
+
+          mkdir -p Payload
+          cp -r "${APP_DIR}" Payload/
+          zip -r CallBlocker.ipa Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: CallBlocker-ipa
+          path: CallBlocker.ipa
+
+  screenshot-simulator:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Prepare AppIcon Asset Catalog
+        run: |
+          set -e
+          mkdir -p CallBlocker/Assets.xcassets/AppIcon.appiconset
+
+          if [ -f "icon-source.png" ]; then
+            cp icon-source.png CallBlocker/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+            sips -s format png -z 1024 1024 CallBlocker/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+          else
+            python3 - << 'PY'
+          import struct, zlib
+
+          w, h = 1024, 1024
+          row = bytes([30, 41, 59, 255]) * w
+          raw = b"".join(b"\x00" + row for _ in range(h))
+
+          def chunk(tag, data):
+              return (
+                  struct.pack(">I", len(data))
+                  + tag
+                  + data
+                  + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+              )
+
+          png = (
+              b"\x89PNG\r\n\x1a\n"
+              + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+              + chunk(b"IDAT", zlib.compress(raw, level=1))
+              + chunk(b"IEND", b"")
+          )
+          with open("CallBlocker/Assets.xcassets/AppIcon.appiconset/icon-1024.png", "wb") as f:
+              f.write(png)
+          PY
+          fi
+
+          cat << 'EOF' > CallBlocker/Assets.xcassets/AppIcon.appiconset/Contents.json
+          {
+            "images" : [
+              {
+                "filename" : "icon-1024.png",
+                "idiom" : "universal",
+                "platform" : "ios",
+                "size" : "1024x1024"
+              }
+            ],
+            "info" : {
+              "author" : "xcode",
+              "version" : 1
+            }
+          }
+          EOF
+
+      - name: Generate Xcode Project
+        run: |
+          set -e
+          xcodegen generate --spec project.yml
+
+      - name: Build and Capture Simulator Screenshot
+        run: |
+          set -e
+          SIM_UDID=$(xcrun simctl list devices available | grep -E "iPhone 17 \(" | head -n 1 | sed -E 's/.*\(([0-9A-F-]+)\).*/\1/')
+          if [ -z "$SIM_UDID" ]; then
+            SIM_UDID=$(xcrun simctl list devices available | grep -E "iPhone " | head -n 1 | sed -E 's/.*\(([0-9A-F-]+)\).*/\1/')
+          fi
+          echo "Using Simulator UDID: ${SIM_UDID}"
+
+          xcrun simctl boot "${SIM_UDID}" || true
+          xcrun simctl bootstatus "${SIM_UDID}" -b
+
+          xcodebuild -project CallBlocker.xcodeproj \
+            -scheme CallBlocker \
+            -sdk iphonesimulator \
+            -destination "platform=iOS Simulator,id=${SIM_UDID}" \
+            -derivedDataPath build-sim \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+          APP_PATH=$(find build-sim/Build/Products -name "CallBlocker.app" -type d | head -n 1)
+          xcrun simctl install "${SIM_UDID}" "${APP_PATH}"
+          xcrun simctl launch "${SIM_UDID}" com.jixi.callblocker
+          sleep 2
+          xcrun simctl io "${SIM_UDID}" screenshot screenshot.png
+
+      - name: Upload Simulator Screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulator-screenshot
+          path: screenshot.png
